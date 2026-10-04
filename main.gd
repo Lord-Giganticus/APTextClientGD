@@ -100,12 +100,12 @@ func _display_ap_hint(hints: Array) -> void:
 		var box = HBoxContainer.new()
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		for item in hint:
+		for item: String in hint:
 			var label = Label.new()
 			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			label.text = item
+			label.text = '\n'.join(item.split(' ', false))
 			box.add_child(label)
 		$Panel/HintPanel/ScrollContainer/VBoxContainer.add_child(box)
 
