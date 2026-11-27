@@ -6,6 +6,7 @@ using Archipelago.MultiClient.Net.Helpers;
 using Archipelago.MultiClient.Net.Models;
 using System.Collections.Generic;
 using Godot.Collections;
+using System.Linq;
 
 public partial class Backend : Node
 {
@@ -33,8 +34,8 @@ public partial class Backend : Node
     {
         if (string.IsNullOrWhiteSpace(ip))
             return string.Empty;
-        if (!ip.StartsWith("ws://"))
-            ip = "ws://" + ip;
+        if (!ip.StartsWith("ws://") || !ip.StartsWith("wss://"))
+            ip = "wss://" + ip;
         Session = ArchipelagoSessionFactory.CreateSession(ip);
         Session.MessageLog.OnMessageReceived += OnMessageReceived;
         Session.Items.ItemReceived += OnItemRecived;
@@ -48,7 +49,10 @@ public partial class Backend : Node
         {
             return "Connection failed. The server may not be up!";
         }
-        return $"Connected to {ip}";
+        if (!Session.RoomState.HasPassword)
+            return $"Connected to {ip}.";
+        else
+            return $"Connected to {ip}, a password is required.";
     }
 
     void OnMessageReceived(LogMessage message)
@@ -63,15 +67,18 @@ public partial class Backend : Node
         EmitSignalAPChatText($"{item.Player.Name} sent {item.ItemName} to {name}");
     }
 
-    public void LoginSlot(string slot)
+    public bool LoginSlot(string slot, string password)
     {
         var task = Session.LoginAsync("", slot, ItemsHandlingFlags.AllItems
-        , tags: ["AP", "TextOnly"]);
+        , tags: ["AP", "TextOnly"], password: password);
         var res = task.Result;
         if (res is LoginSuccessful succ) {
             Slot = succ.Slot;
             Session.Hints.TrackHints(OnHintUpdate, true, Slot ,succ.Team);
-        }
+            return true;
+        } else if (res is LoginFailure fail)
+            EmitSignalAPChatText(fail.Errors.Join());
+        return false;
     }
 
     public void SendMSG(string msg)
@@ -92,22 +99,23 @@ public partial class Backend : Node
         {
             var recv_player = Session.Players.GetPlayerInfo(hint.ReceivingPlayer);
             var finding_player = Session.Players.GetPlayerInfo(hint.FindingPlayer);
-            var item = Session.Items.GetItemName(hint.ItemId, finding_player.Game);
+            var item = Session.Items.GetItemName(hint.ItemId, recv_player.Game);
+            var test = Session.DataStorage.GetItemNameGroups(recv_player.Game);
             var location = Session.Locations.GetLocationNameFromId(hint.LocationId, finding_player.Game);
-            var entrance = string.IsNullOrWhiteSpace(hint.Entrance) ? "None" : hint.Entrance;
+            var entrance = string.IsNullOrWhiteSpace(hint.Entrance) ? "Vanilla" : hint.Entrance;
             var status = hint.Status.ToString();
             string[] label =
             [
                 recv_player.Name,
-                item,
+                $"{item}:{(int)hint.ItemFlags}",
                 finding_player.Name,
                 location,
                 entrance,
                 status
             ];
-            labels.Add(label);
+            labels.Add([.. label.Select(x => x.Replace(' ', '\n'))]);
         }
-        Array<string[]> strings = [.. labels.ToArray()];
+        Array<string[]> strings = [.. labels];
         EmitSignalAPHint(strings);
     }
 }

@@ -3,6 +3,8 @@ extends Control
 var session
 
 var waiting_for_slot = false
+var waiting_for_pass = false
+var password = ""
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
@@ -23,23 +25,29 @@ func _exit_tree() -> void:
 
 func _on_connect_button_pressed() -> void:
 	if $Panel/ConnectButton.text == "Connect":
-		var ip = session.Connect($Panel/IPTextEdit.text)
+		var ip: String = session.Connect($Panel/IPTextEdit.text)
 		if ip == "Connection failed. The server may not be up!" or ip.is_empty():
 			$Panel/LogRichTextLabel.add_text("Connection failed. The server may not be up!")
 			$Panel/LogRichTextLabel.newline()
-			$Panel/IPTextEdit.clear()
 			return
 		$Panel/IPTextEdit.editable = false
-		waiting_for_slot = true
 		$Panel/LogRichTextLabel.add_text(ip)
 		$Panel/LogRichTextLabel.newline()
-		$Panel/LogRichTextLabel.add_text("Enter a slot name:")
-		$Panel/LogRichTextLabel.newline()
+		if ip.contains("a password is required"):
+			waiting_for_pass = true
+			$Panel/LogRichTextLabel.add_text("Enter the password:")
+			$Panel/LogRichTextLabel.newline()
+		else:
+			waiting_for_slot = true
+			$Panel/LogRichTextLabel.add_text("Enter your slot name:")
+			$Panel/LogRichTextLabel.newline()
 		$Panel/ConnectButton.text = "Disconnect"
 		$Panel/TextEdit.editable = true
 	elif $Panel/ConnectButton.text == "Disconnect":
 		session.Disconnect()
 		waiting_for_slot = false
+		waiting_for_pass = false
+		password = ""
 		$Panel/IPTextEdit.editable = true
 		$Panel/ConnectButton.text = "Connect"
 		$Panel/LogRichTextLabel.add_text("Disconnected. Press connect to rejoin.")
@@ -55,9 +63,17 @@ func _on_connect_button_pressed() -> void:
 
 func _on_text_edit_text_submitted(new_text: String) -> void:
 	$Panel/TextEdit.clear()
-	if waiting_for_slot:
-		session.LoginSlot(new_text)
-		waiting_for_slot = false
+	if waiting_for_pass:
+		password = new_text
+		$Panel/LogRichTextLabel.add_text("Enter your slot name:")
+		$Panel/LogRichTextLabel.newline()
+		waiting_for_slot = true
+		waiting_for_pass = false
+		return
+	elif waiting_for_slot:
+		if session.LoginSlot(new_text, password):
+			waiting_for_slot = false
+			waiting_for_pass = false
 	else:
 		session.SendMSG(new_text)
 
@@ -100,13 +116,39 @@ func _display_ap_hint(hints: Array) -> void:
 		var box = HBoxContainer.new()
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var counter = 0
 		for item: String in hint:
 			var label = Label.new()
 			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			label.text = '\n'.join(item.split(' ', false))
+			if counter != 1:
+				label.text = item
+			match counter:
+				0: label.add_theme_color_override("font_color", Color("#EE00EE"))
+				1: 
+					var split = item.split(':')
+					label.text = split[0]
+					var itemtier = int(split[1])
+					match itemtier:
+						0: label.add_theme_color_override("font_color", Color("#00EEEE"))
+						1: label.add_theme_color_override("font_color", Color("#AD98ED"))
+						2: label.add_theme_color_override("font_color", Color("#6A88E2"))
+						4: label.add_theme_color_override("font_color", Color("#FA8072"))
+						_: pass
+				2: label.add_theme_color_override("font_color", Color("#FAFAD2"))
+				3: label.add_theme_color_override("font_color", Color("#119C5C"))
+				4: label.add_theme_color_override("font_color", Color("#9CCAFF"))
+				5:
+					match item:
+						"Found": label.add_theme_color_override("font_color", Color("#119C5C"))
+						"NoPriority": label.add_theme_color_override("font_color", Color("#00EEEE"))
+						"Avoid": label.add_theme_color_override("font_color", Color("#FA8072"))
+						"Priority": label.add_theme_color_override("font_color", Color("#AD98ED"))
+						_: pass
+				_: pass
 			box.add_child(label)
+			counter = counter + 1
 		$Panel/HintPanel/ScrollContainer/VBoxContainer.add_child(box)
 
 func save_to_file(content: String):
